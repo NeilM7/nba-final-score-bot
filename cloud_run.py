@@ -1,0 +1,369 @@
+"""Runs the bot from short-lived cloud sessions (scheduled tasks) instead of a server.
+
+  python cloud_run.py plan     read today's schedule, print the check times to schedule
+  python cloud_run.py check    post any finished games; keep polling while a tracked game
+                               is near its end (at most --max-minutes), then exit
+
+State lives in this git repo: state.json (what was posted) and secrets.enc (the .env and
+X tokens, encrypted with the key in NBA_BOT_KEY). Both are committed and pushed after
+every cycle, so the next session picks up where this one stopped. A lock file in the repo
+(run.lock, claimed with an atomic git push) stops two sessions posting at once.
+
+Each command writes snapshot.json (a status summary for the dashboard) and prints its path.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+ROOT = Path(__file__).parent
+ET = ZoneInfo('America/New_York')
+LOCK = ROOT / 'run.lock'
+SECRETS = ROOT / 'secrets.enc'
+SNAPSHOT = ROOT / 'snapshot.json'
+SECRET_FILES = ['.env']  # plus tokens/*.json
+CHECK_OFFSETS_MIN = (115, 160, 215)  # after tip-off: usual finish, long game, overtime/backup
+MERGE_WITHIN_MIN = 10
+RUN_ID = f'{socket.gethostname()}-{uuid.uuid4().hex[:6]}'
+
+
+def log(*a):
+    print(time.strftime('%H:%M:%S'), *a, flush=True)
+
+
+# ---------- git ----------
+def git(*args, check=True):
+    r = subprocess.run(['git', *args], cwd=ROOT, capture_output=True, text=True)
+    if check and r.returncode:
+        raise RuntimeError(f'git {" ".join(args)} failed: {r.stderr.strip()[:400]}')
+    return r
+
+
+def pull():
+    git('pull', '--rebase', '--quiet')
+
+
+def commit_push(msg, paths):
+    git('add', *[p for p in paths if (ROOT / p).exists() or p == 'run.lock'], check=False)
+    if not git('diff', '--cached', '--quiet', check=False).returncode:
+        return True  # nothing to commit
+    git('commit', '-q', '-m', msg)
+    for _ in range(4):
+        if not git('push', '-q', check=False).returncode:
+            return True
+        if git('pull', '--rebase', '--quiet', check=False).returncode:
+            git('rebase', '--abort', check=False)
+            return False
+    return False
+
+
+# ---------- secrets ----------
+def _fernet():
+    from cryptography.fernet import Fernet
+    key = os.environ.get('NBA_BOT_KEY')
+    if not key:
+        sys.exit('NBA_BOT_KEY is not set')
+    return Fernet(key.encode())
+
+
+def unlock_secrets():
+    if not SECRETS.exists():
+        sys.exit('secrets.enc missing')
+    files = json.loads(_fernet().decrypt(SECRETS.read_bytes()))
+    for name, text in files.items():
+        p = ROOT / name
+        p.parent.mkdir(exist_ok=True)
+        p.write_text(text)
+        os.chmod(p, 0o600)
+
+
+def lock_secrets():
+    files = {n: (ROOT / n).read_text() for n in SECRET_FILES if (ROOT / n).exists()}
+    for p in sorted((ROOT / 'tokens').glob('*.json')):
+        files[f'tokens/{p.name}'] = p.read_text()
+    new = json.dumps(files, sort_keys=True)
+    if SECRETS.exists():
+        try:
+            if _fernet().decrypt(SECRETS.read_bytes()).decode() == new:
+                return  # unchanged: keep the file as is so git sees no change
+        except Exception:
+            pass
+    SECRETS.write_bytes(_fernet().encrypt(new.encode()))
+
+
+def save_progress(msg):
+    lock_secrets()
+    ok = commit_push(msg, ['state.json', 'secrets.enc', 'run.lock'])
+    if not ok:
+        log('WARNING: could not push progress')
+    return ok
+
+
+# ---------- lock ----------
+def claim_lock(wait_minutes):
+    deadline = time.time() + wait_minutes * 60
+    while True:
+        pull()
+        cur = json.loads(LOCK.read_text()) if LOCK.exists() else {}
+        held = cur.get('holder') and cur['holder'] != RUN_ID and \
+            dt.datetime.fromisoformat(cur['expires']) > now_utc()
+        if not held:
+            LOCK.write_text(json.dumps({'holder': RUN_ID, 'expires': (now_utc() + dt.timedelta(minutes=12)).isoformat()}))
+            git('add', 'run.lock')
+            git('commit', '-q', '-m', f'lock {RUN_ID}')
+            if not git('push', '-q', check=False).returncode:
+                return True
+            git('reset', '-q', '--hard', 'HEAD~1')  # lost the race; look again
+        if time.time() > deadline:
+            return False
+        log('another run holds the lock; waiting')
+        time.sleep(45)
+
+
+def extend_lock():
+    LOCK.write_text(json.dumps({'holder': RUN_ID, 'expires': (now_utc() + dt.timedelta(minutes=12)).isoformat()}))
+
+
+def release_lock():
+    if LOCK.exists() and json.loads(LOCK.read_text()).get('holder') == RUN_ID:
+        LOCK.unlink()
+        git('rm', '-q', '--cached', 'run.lock', check=False)
+
+
+# ---------- schedule ----------
+def now_utc():
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def game_day(t=None):
+    """US Eastern game date; games after midnight still count for the previous day."""
+    return ((t or now_utc()).astimezone(ET) - dt.timedelta(hours=6)).date()
+
+
+def scoreboard_full(day):
+    import espn
+    r = espn._session.get(f'{espn.BASE}/scoreboard', params={'dates': day.strftime('%Y%m%d')}, timeout=20)
+    r.raise_for_status()
+    out = []
+    for e in r.json().get('events', []):
+        comp = e['competitions'][0]
+        st = comp['status']['type']
+        cs = sorted(comp['competitors'], key=lambda c: c.get('homeAway') != 'away')
+        name = st.get('name', '')
+        status = ('postponed' if name in ('STATUS_POSTPONED', 'STATUS_CANCELED') else
+                  'final' if st.get('completed') else
+                  'scheduled' if st.get('state') == 'pre' else 'in_progress')
+        score = '' if status == 'scheduled' else ' – '.join(
+            f"{c['team']['abbreviation']} {c.get('score', '')}" for c in cs)
+        out.append({'id': e['id'], 'matchup': e.get('shortName', ''),
+                    'start': dt.datetime.fromisoformat(e['date'].replace('Z', '+00:00')),
+                    'status': status, 'score': score,
+                    'teams': [c['team']['abbreviation'] for c in cs]})
+    return out
+
+
+def config():
+    return json.loads((ROOT / 'config.json').read_text())
+
+
+def enabled(cfg):
+    return {k: v for k, v in cfg['accounts'].items() if v.get('enabled')}
+
+
+def load_state():
+    p = ROOT / 'state.json'
+    return json.loads(p.read_text()) if p.exists() else {'posts': {}, 'seen_final': {}}
+
+
+def check_times(games, accts, state, after):
+    times = []
+    for g in games:
+        if g['status'] == 'postponed' or not [t for t in g['teams'] if t in accts]:
+            continue
+        if all(state['posts'].get(f"{g['id']}:{t}", {}).get('done') for t in g['teams'] if t in accts):
+            continue
+        for m in CHECK_OFFSETS_MIN:
+            t = g['start'] + dt.timedelta(minutes=m)
+            if t > after:
+                times.append(t)
+    times.sort()
+    merged = []
+    for t in times:
+        if not merged or (t - merged[-1]) > dt.timedelta(minutes=MERGE_WITHIN_MIN):
+            merged.append(t)
+    return merged
+
+
+def snapshot(kind, result, posted, errors, checks=None):
+    cfg, state = config(), load_state()
+    accts = enabled(cfg)
+    day = game_day()
+    games = []
+    try:
+        board = scoreboard_full(day)
+    except Exception as e:
+        board, result = [], f'{result} (schedule unavailable: {e})'
+    for g in board:
+        tracked = [t for t in g['teams'] if t in accts]
+        posts = []
+        for t in tracked:
+            rec = state['posts'].get(f"{g['id']}:{t}", {})
+            handle = accts[t]['handle'].lstrip('@')
+            st = 'posted' if rec.get('done') else 'partial' if rec.get('main') else \
+                'failed' if rec.get('error') else 'waiting'
+            posts.append({'account': t, 'state': st,
+                          'url': f"https://x.com/{handle}/status/{rec['main']}" if rec.get('main') else '',
+                          'posted_at': rec.get('posted_at', '')})
+        games.append({'id': g['id'], 'matchup': g['matchup'], 'start': g['start'].isoformat().replace('+00:00', 'Z'),
+                      'status': g['status'], 'score': g['score'], 'accounts': tracked, 'posts': posts})
+    if checks is None:
+        checks = []
+    snap = {'at': now_utc().replace(microsecond=0).isoformat().replace('+00:00', 'Z'),
+            'kind': kind, 'result': result, 'posted': posted, 'errors': errors,
+            'date': day.isoformat(), 'games': games,
+            'checks': [{'at': c.isoformat().replace('+00:00', 'Z'), 'state': 'done' if c <= now_utc() else 'scheduled'}
+                       for c in checks]}
+    SNAPSHOT.write_text(json.dumps(snap, indent=1))
+    print(f'SNAPSHOT_FILE={SNAPSHOT}')
+    print(f'SNAPSHOT_ID={now_utc().strftime("%Y%m%dT%H%M%SZ")}')
+    return snap
+
+
+def stored_checks():
+    p = ROOT / 'plan.json'
+    if p.exists():
+        d = json.loads(p.read_text())
+        if d.get('date') == game_day().isoformat():
+            return [dt.datetime.fromisoformat(c) for c in d['checks']]
+    return []
+
+
+# ---------- commands ----------
+def cmd_plan(a):
+    pull()
+    cfg, state = config(), load_state()
+    accts = enabled(cfg)
+    day = game_day()
+    games = scoreboard_full(day)
+    checks = check_times(games, accts, state, now_utc() + dt.timedelta(minutes=3))
+    keep = sorted(set(c for c in stored_checks() if c <= now_utc()) | set(checks))
+    (ROOT / 'plan.json').write_text(json.dumps({'date': day.isoformat(),
+                                                'checks': [c.isoformat() for c in keep]}, indent=1))
+    commit_push(f'plan {day}', ['plan.json'])
+    tracked = [g['matchup'] for g in games if [t for t in g['teams'] if t in accts]]
+    result = (f"{len(tracked)} tracked game(s): {', '.join(tracked)}; {len(checks)} check(s) to schedule"
+              if tracked else f"No tracked games on {day} ({', '.join(accts) or 'no accounts'} enabled)")
+    log(result)
+    print('CHECK_TIMES_UTC=' + json.dumps([c.strftime('%Y-%m-%dT%H:%M:00Z') for c in checks]))
+    snapshot('plan', result, 0, 0, keep)
+
+
+def pending_games(cfg, state, horizon_min):
+    """Tracked, unposted games that are final or will reach their earliest finish time within horizon."""
+    accts = enabled(cfg)
+    now = now_utc()
+    out = []
+    day = game_day()
+    for d in (day - dt.timedelta(days=1), day):
+        for g in scoreboard_full(d):
+            teams = [t for t in g['teams'] if t in accts]
+            if not teams or g['status'] == 'postponed':
+                continue
+            if now - g['start'] > dt.timedelta(hours=cfg['max_game_age_hours'] + 3):
+                continue
+            if all(state['posts'].get(f"{g['id']}:{t}", {}).get('done') for t in teams):
+                continue
+            ready = g['start'] + dt.timedelta(minutes=cfg['earliest_finish_minutes'])
+            if g['status'] == 'final' or ready <= now + dt.timedelta(minutes=horizon_min):
+                out.append(g)
+    return out
+
+
+def cmd_check(a):
+    if not claim_lock(wait_minutes=a.max_minutes):
+        log('lock still held; another run is handling it')
+        snapshot('check', 'Skipped: another run was already posting', 0, 0, stored_checks())
+        return
+    unlock_secrets()
+    if os.path.exists('/usr/bin/google-chrome') and not os.environ.get('CHROME_PATH'):
+        os.environ['CHROME_PATH'] = '/usr/bin/google-chrome'
+    sys.path.insert(0, str(ROOT))
+    import logging
+    logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(message)s')
+    import bot
+    cfg = bot.CONFIG
+    start = time.time()
+    renderer = None
+    xaccounts = {}
+    posted_before = sum(1 for r in load_state()['posts'].values() if r.get('done'))
+    errors = 0
+    try:
+        while True:
+            state = bot.load_state()
+            left = a.max_minutes - (time.time() - start) / 60
+            pend = pending_games(cfg, state, horizon_min=max(0, left - 3))
+            if not pend:
+                log('nothing pending')
+                break
+            log('pending: ' + ', '.join(f"{g['matchup']} ({g['status']})" for g in pend))
+            if any(g['status'] == 'final' for g in pend):
+                if renderer is None:
+                    from render import Renderer
+                    renderer = Renderer()
+                try:
+                    bot.run_once(renderer, state, a.dry_run, xaccounts)
+                except Exception as e:
+                    errors += 1
+                    log('cycle error:', e)
+            extend_lock()
+            save_progress('progress')
+            if left < cfg['poll_seconds'] / 60 + 1:
+                log('time window used up; a later check will continue')
+                break
+            time.sleep(cfg['poll_seconds'])
+    finally:
+        if renderer:
+            renderer.close()
+        release_lock()
+        save_progress('check done')
+    state = load_state()
+    posted = sum(1 for r in state['posts'].values() if r.get('done')) - posted_before
+    still = []
+    try:
+        still = [g['matchup'] for g in pending_games(cfg, state, 0)]
+    except Exception:
+        pass
+    result = (f'Posted {posted} thread(s)' if posted else 'Nothing new to post') + \
+             (f'; still waiting on {", ".join(still)}' if still else '') + \
+             (f'; {errors} error(s), see run output' if errors else '')
+    log(result)
+    snapshot('check', result, posted, errors, stored_checks())
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('cmd', choices=['plan', 'check', 'lock-secrets', 'unlock-secrets'])
+    ap.add_argument('--max-minutes', type=float, default=35)
+    ap.add_argument('--dry-run', action='store_true', help='render but never post (testing)')
+    a = ap.parse_args()
+    if a.cmd == 'plan':
+        cmd_plan(a)
+    elif a.cmd == 'check':
+        cmd_check(a)
+    elif a.cmd == 'lock-secrets':
+        lock_secrets()
+        print('wrote secrets.enc')
+    else:
+        unlock_secrets()
+        print('restored .env and tokens/')
+
+
+if __name__ == '__main__':
+    main()

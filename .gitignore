@@ -1,0 +1,7 @@
+tokens/
+.env
+bot.log
+out/
+__pycache__/
+*.tmp
+snapshot.json

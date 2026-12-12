@@ -1,0 +1,197 @@
+{
+  "_help": "Set each account's real X handle and turn on 'enabled' once it is connected (python connect_account.py TEAM). Team keys are ESPN's abbreviations.",
+  "mode": "full_thread",
+  "_mode_help": "full_thread = matchup card + both box scores as replies; main_only = matchup card only",
+  "dry_run": false,
+  "poll_seconds": 120,
+  "earliest_finish_minutes": 110,
+  "schedule_refresh_minutes": 30,
+  "_timing_help": "Checks every poll_seconds only from tip-off + earliest_finish_minutes until the game is posted; otherwise sleeps, re-reading the schedule every schedule_refresh_minutes.",
+  "settle_minutes": 8,
+  "max_game_age_hours": 12,
+  "seconds_between_posts": 2,
+  "seconds_between_accounts": 20,
+  "redirect_uri": "http://127.0.0.1:8765/callback",
+  "accounts": {
+    "ATL": {
+      "name": "Atlanta Hawks",
+      "handle": "REPLACE_hawks_handle",
+      "email": "hawks@neilm7.com",
+      "enabled": false
+    },
+    "BKN": {
+      "name": "Brooklyn Nets",
+      "handle": "REPLACE_nets_handle",
+      "email": "nets@neilm7.com",
+      "enabled": false
+    },
+    "BOS": {
+      "name": "Boston Celtics",
+      "handle": "REPLACE_celtics_handle",
+      "email": "celtics@neilm7.com",
+      "enabled": false
+    },
+    "CHA": {
+      "name": "Charlotte Hornets",
+      "handle": "REPLACE_hornets_handle",
+      "email": "hornets@neilm7.com",
+      "enabled": false
+    },
+    "CHI": {
+      "name": "Chicago Bulls",
+      "handle": "REPLACE_bulls_handle",
+      "email": "bulls@neilm7.com",
+      "enabled": false
+    },
+    "CLE": {
+      "name": "Cleveland Cavaliers",
+      "handle": "REPLACE_cavaliers_handle",
+      "email": "cavaliers@neilm7.com",
+      "enabled": false
+    },
+    "DAL": {
+      "name": "Dallas Mavericks",
+      "handle": "REPLACE_mavericks_handle",
+      "email": "mavericks@neilm7.com",
+      "enabled": false
+    },
+    "DEN": {
+      "name": "Denver Nuggets",
+      "handle": "REPLACE_nuggets_handle",
+      "email": "nuggets@neilm7.com",
+      "enabled": false
+    },
+    "DET": {
+      "name": "Detroit Pistons",
+      "handle": "REPLACE_pistons_handle",
+      "email": "pistons@neilm7.com",
+      "enabled": false
+    },
+    "GS": {
+      "name": "Golden State Warriors",
+      "handle": "REPLACE_warriors_handle",
+      "email": "warriors@neilm7.com",
+      "enabled": false
+    },
+    "HOU": {
+      "name": "Houston Rockets",
+      "handle": "REPLACE_rockets_handle",
+      "email": "rockets@neilm7.com",
+      "enabled": false
+    },
+    "IND": {
+      "name": "Indiana Pacers",
+      "handle": "REPLACE_pacers_handle",
+      "email": "pacers@neilm7.com",
+      "enabled": false
+    },
+    "LAC": {
+      "name": "LA Clippers",
+      "handle": "REPLACE_clippers_handle",
+      "email": "clippers@neilm7.com",
+      "enabled": false
+    },
+    "LAL": {
+      "name": "Los Angeles Lakers",
+      "handle": "LALFinalScore",
+      "email": "lakers@neilm7.com",
+      "enabled": true
+    },
+    "MEM": {
+      "name": "Memphis Grizzlies",
+      "handle": "REPLACE_grizzlies_handle",
+      "email": "grizzlies@neilm7.com",
+      "enabled": false
+    },
+    "MIA": {
+      "name": "Miami Heat",
+      "handle": "REPLACE_heat_handle",
+      "email": "heat@neilm7.com",
+      "enabled": false
+    },
+    "MIL": {
+      "name": "Milwaukee Bucks",
+      "handle": "REPLACE_bucks_handle",
+      "email": "bucks@neilm7.com",
+      "enabled": false
+    },
+    "MIN": {
+      "name": "Minnesota Timberwolves",
+      "handle": "REPLACE_timberwolves_handle",
+      "email": "timberwolves@neilm7.com",
+      "enabled": false
+    },
+    "NO": {
+      "name": "New Orleans Pelicans",
+      "handle": "REPLACE_pelicans_handle",
+      "email": "pelicans@neilm7.com",
+      "enabled": false
+    },
+    "NY": {
+      "name": "New York Knicks",
+      "handle": "REPLACE_knicks_handle",
+      "email": "knicks@neilm7.com",
+      "enabled": false
+    },
+    "OKC": {
+      "name": "Oklahoma City Thunder",
+      "handle": "REPLACE_thunder_handle",
+      "email": "thunder@neilm7.com",
+      "enabled": false
+    },
+    "ORL": {
+      "name": "Orlando Magic",
+      "handle": "REPLACE_magic_handle",
+      "email": "magic@neilm7.com",
+      "enabled": false
+    },
+    "PHI": {
+      "name": "Philadelphia 76ers",
+      "handle": "REPLACE_sixers_handle",
+      "email": "sixers@neilm7.com",
+      "enabled": false
+    },
+    "PHX": {
+      "name": "Phoenix Suns",
+      "handle": "REPLACE_suns_handle",
+      "email": "suns@neilm7.com",
+      "enabled": false
+    },
+    "POR": {
+      "name": "Portland Trail Blazers",
+      "handle": "REPLACE_blazers_handle",
+      "email": "blazers@neilm7.com",
+      "enabled": false
+    },
+    "SA": {
+      "name": "San Antonio Spurs",
+      "handle": "REPLACE_spurs_handle",
+      "email": "spurs@neilm7.com",
+      "enabled": false
+    },
+    "SAC": {
+      "name": "Sacramento Kings",
+      "handle": "REPLACE_kings_handle",
+      "email": "kings@neilm7.com",
+      "enabled": false
+    },
+    "TOR": {
+      "name": "Toronto Raptors",
+      "handle": "REPLACE_raptors_handle",
+      "email": "raptors@neilm7.com",
+      "enabled": false
+    },
+    "UTAH": {
+      "name": "Utah Jazz",
+      "handle": "REPLACE_jazz_handle",
+      "email": "jazz@neilm7.com",
+      "enabled": false
+    },
+    "WSH": {
+      "name": "Washington Wizards",
+      "handle": "REPLACE_wizards_handle",
+      "email": "wizards@neilm7.com",
+      "enabled": false
+    }
+  }
+}
