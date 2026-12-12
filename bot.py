@@ -39,6 +39,24 @@ def enabled_accounts():
     return {k: v for k, v in CONFIG['accounts'].items() if v.get('enabled')}
 
 
+def tracked_accounts(game_teams, accts):
+    """Account keys that post a game. With post_all_games_to set (testing), that one enabled
+    account posts every game; otherwise each enabled team posts its own games."""
+    allg = CONFIG.get('post_all_games_to')
+    if allg and allg in accts:
+        return [allg]
+    return [t for t in game_teams if t in accts]
+
+
+def perspective(d, account):
+    """The team a thread is written from: the account's own team if it played, else the winner."""
+    cs = d['header']['competitions'][0]['competitors']
+    abbrs = [c['team']['abbreviation'] for c in cs]
+    if account in abbrs:
+        return account
+    return max(cs, key=lambda c: int(c.get('score') or 0))['team']['abbreviation']
+
+
 def candidate_games(now):
     """Finished games from today and yesterday (US Eastern dates) involving an enabled account."""
     accts = enabled_accounts()
@@ -49,7 +67,7 @@ def candidate_games(now):
             start = dt.datetime.fromisoformat(g['start'].replace('Z', '+00:00'))
             if not g['completed'] or now - start > dt.timedelta(hours=CONFIG['max_game_age_hours'] + 3):
                 continue
-            teams = [t for t in g['teams'] if t in accts]
+            teams = tracked_accounts(g['teams'], accts)
             if teams:
                 out.append((g, teams))
     return out
@@ -70,7 +88,7 @@ def next_wait(state, now):
     wake = None
     for day in (today - dt.timedelta(days=1), today):
         for g in espn.scoreboard(day):
-            teams = [t for t in g['teams'] if t in accts]
+            teams = tracked_accounts(g['teams'], accts)
             if not teams or g['status'] in ('STATUS_POSTPONED', 'STATUS_CANCELED'):
                 continue
             start = dt.datetime.fromisoformat(g['start'].replace('Z', '+00:00'))
@@ -107,8 +125,9 @@ def process_account(renderer, state, eid, d, team, dry_run, xaccounts):
     if rec.get('done') or (dry_run and rec.get('dry_run_rendered')):
         return
     outdir = ROOT / 'out' / eid / team
-    files = renderer.render_account_set(d, team, '@' + acct['handle'].lstrip('@'), outdir)
-    main, own_txt, opp_txt = captions(d, team, eid)
+    view = perspective(d, team)
+    files = renderer.render_account_set(d, view, '@' + acct['handle'].lstrip('@'), outdir)
+    main, own_txt, opp_txt = captions(d, view, eid)
     (outdir / 'captions.txt').write_text(f'MAIN:\n{main}\n\nREPLY 1:\n{own_txt}\n\nREPLY 2:\n{opp_txt}\n')
 
     steps = [('main', main, files['matchup'])]
@@ -149,8 +168,8 @@ def run_once(renderer, state, dry_run, xaccounts, only_event=None):
     if only_event:
         d = espn.summary(only_event)
         teams = [c['team']['abbreviation'] for c in d['header']['competitions'][0]['competitors']]
-        pool = CONFIG['accounts'] if dry_run else enabled_accounts()
-        targets = [(only_event, d, [t for t in teams if t in pool])]
+        pool = CONFIG['accounts'] if dry_run and not CONFIG.get('post_all_games_to') else enabled_accounts()
+        targets = [(only_event, d, tracked_accounts(teams, pool))]
     else:
         targets = []
         for g, teams in candidate_games(now):

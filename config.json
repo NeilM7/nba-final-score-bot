@@ -3,6 +3,8 @@
   "mode": "full_thread",
   "_mode_help": "full_thread = matchup card + both box scores as replies; main_only = matchup card only",
   "dry_run": false,
+  "post_all_games_to": "LAL",
+  "_post_all_games_help": "Testing: this one enabled account posts every game (written from its own team's side if it played, else the winner's). Set to null to go back to each team posting only its own games.",
   "poll_seconds": 120,
   "earliest_finish_minutes": 110,
   "schedule_refresh_minutes": 30,

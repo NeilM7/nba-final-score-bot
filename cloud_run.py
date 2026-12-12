@@ -31,6 +31,7 @@ SNAPSHOT = ROOT / 'snapshot.json'
 SECRET_FILES = ['.env']  # plus tokens/*.json
 CHECK_OFFSETS_MIN = (115, 160, 215)  # after tip-off: usual finish, long game, overtime/backup
 MERGE_WITHIN_MIN = 10
+MAX_CHECKS = 8  # "NBA post check 1".."8" scheduled tasks
 RUN_ID = f'{socket.gethostname()}-{uuid.uuid4().hex[:6]}'
 
 
@@ -177,28 +178,49 @@ def enabled(cfg):
     return {k: v for k, v in cfg['accounts'].items() if v.get('enabled')}
 
 
+def tracked(cfg, game_teams, accts):
+    """Same rule as bot.tracked_accounts: post_all_games_to sends every game to one account."""
+    allg = cfg.get('post_all_games_to')
+    if allg and allg in accts:
+        return [allg]
+    return [t for t in game_teams if t in accts]
+
+
 def load_state():
     p = ROOT / 'state.json'
     return json.loads(p.read_text()) if p.exists() else {'posts': {}, 'seen_final': {}}
 
 
-def check_times(games, accts, state, after):
+def check_times(cfg, games, accts, state, after):
     times = []
     for g in games:
-        if g['status'] == 'postponed' or not [t for t in g['teams'] if t in accts]:
+        teams = tracked(cfg, g['teams'], accts)
+        if g['status'] == 'postponed' or not teams:
             continue
-        if all(state['posts'].get(f"{g['id']}:{t}", {}).get('done') for t in g['teams'] if t in accts):
+        if all(state['posts'].get(f"{g['id']}:{t}", {}).get('done') for t in teams):
             continue
         for m in CHECK_OFFSETS_MIN:
             t = g['start'] + dt.timedelta(minutes=m)
             if t > after:
                 times.append(t)
     times.sort()
-    merged = []
-    for t in times:
-        if not merged or (t - merged[-1]) > dt.timedelta(minutes=MERGE_WITHIN_MIN):
-            merged.append(t)
-    return merged
+    # Merge nearby times; widen the merge window until the checks fit the scheduled-task
+    # slots (max_checks), always keeping the very last time so the latest game is covered.
+    limit = cfg.get('max_checks', MAX_CHECKS)
+    window = MERGE_WITHIN_MIN
+    while True:
+        merged = []
+        for t in times:
+            if not merged or (t - merged[-1]) > dt.timedelta(minutes=window):
+                merged.append(t)
+        if times and merged[-1] != times[-1]:
+            if len(merged) < limit:
+                merged.append(times[-1])
+            else:
+                merged[-1] = times[-1]
+        if len(merged) <= limit:
+            return merged
+        window += 10
 
 
 def snapshot(kind, result, posted, errors, checks=None):
@@ -211,9 +233,9 @@ def snapshot(kind, result, posted, errors, checks=None):
     except Exception as e:
         board, result = [], f'{result} (schedule unavailable: {e})'
     for g in board:
-        tracked = [t for t in g['teams'] if t in accts]
+        tracked_ = tracked(cfg, g['teams'], accts)
         posts = []
-        for t in tracked:
+        for t in tracked_:
             rec = state['posts'].get(f"{g['id']}:{t}", {})
             handle = accts[t]['handle'].lstrip('@')
             st = 'posted' if rec.get('done') else 'partial' if rec.get('main') else \
@@ -222,7 +244,7 @@ def snapshot(kind, result, posted, errors, checks=None):
                           'url': f"https://x.com/{handle}/status/{rec['main']}" if rec.get('main') else '',
                           'posted_at': rec.get('posted_at', '')})
         games.append({'id': g['id'], 'matchup': g['matchup'], 'start': g['start'].isoformat().replace('+00:00', 'Z'),
-                      'status': g['status'], 'score': g['score'], 'accounts': tracked, 'posts': posts})
+                      'status': g['status'], 'score': g['score'], 'accounts': tracked_, 'posts': posts})
     if checks is None:
         checks = []
     snap = {'at': now_utc().replace(microsecond=0).isoformat().replace('+00:00', 'Z'),
@@ -252,14 +274,14 @@ def cmd_plan(a):
     accts = enabled(cfg)
     day = game_day()
     games = scoreboard_full(day)
-    checks = check_times(games, accts, state, now_utc() + dt.timedelta(minutes=3))
+    checks = check_times(cfg, games, accts, state, now_utc() + dt.timedelta(minutes=3))
     keep = sorted(set(c for c in stored_checks() if c <= now_utc()) | set(checks))
     (ROOT / 'plan.json').write_text(json.dumps({'date': day.isoformat(),
                                                 'checks': [c.isoformat() for c in keep]}, indent=1))
     commit_push(f'plan {day}', ['plan.json'])
-    tracked = [g['matchup'] for g in games if [t for t in g['teams'] if t in accts]]
-    result = (f"{len(tracked)} tracked game(s): {', '.join(tracked)}; {len(checks)} check(s) to schedule"
-              if tracked else f"No tracked games on {day} ({', '.join(accts) or 'no accounts'} enabled)")
+    names = [g['matchup'] for g in games if tracked(cfg, g['teams'], accts)]
+    result = (f"{len(names)} tracked game(s): {', '.join(names)}; {len(checks)} check(s) to schedule"
+              if names else f"No tracked games on {day} ({', '.join(accts) or 'no accounts'} enabled)")
     log(result)
     print('CHECK_TIMES_UTC=' + json.dumps([c.strftime('%Y-%m-%dT%H:%M:00Z') for c in checks]))
     snapshot('plan', result, 0, 0, keep)
@@ -273,7 +295,7 @@ def pending_games(cfg, state, horizon_min):
     day = game_day()
     for d in (day - dt.timedelta(days=1), day):
         for g in scoreboard_full(d):
-            teams = [t for t in g['teams'] if t in accts]
+            teams = tracked(cfg, g['teams'], accts)
             if not teams or g['status'] == 'postponed':
                 continue
             if now - g['start'] > dt.timedelta(hours=cfg['max_game_age_hours'] + 3):
