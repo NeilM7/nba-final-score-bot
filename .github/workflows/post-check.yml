@@ -56,4 +56,4 @@ jobs:
         run: |
           git config user.email bot@neilm7.com
           git config user.name "NBA bot"
-          python cloud_run.py check --max-minutes 12
+          python cloud_run.py check --max-minutes 25
