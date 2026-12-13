@@ -6,6 +6,17 @@ from .matchup import TEAMS, JERSEY, lum, fetch, ma, resolve_clash
 def rgba(hexc, a):
     h = hexc.lstrip('#'); return f'rgba({int(h[0:2],16)},{int(h[2:4],16)},{int(h[4:6],16)},{a})'
 
+# A stat is highlighted only when it stands out: the team's leader in that stat clearing a
+# floor, or anyone reaching a big number (two players with 32 and 30 both light up).
+# A team-leading 1 steal or 2 blocks is not highlighted.
+LEADER_FLOOR = {'pts': 15, 'reb': 8, 'ast': 6, 'stl': 3, 'blk': 3}
+STANDOUT = {'pts': 30, 'reb': 15, 'ast': 12, 'stl': 5, 'blk': 5}
+
+
+def notable(k, v, team_best):
+    return v >= STANDOUT[k] or (v == team_best and v >= LEADER_FLOOR[k])
+
+
 def build(d, ab):
     comp = d['header']['competitions'][0]
     final = {c['team']['abbreviation']: int(c['score']) for c in comp['competitors']}
@@ -42,7 +53,7 @@ def page(ab, rows, final, opp, home, account=None, handle=None):
     lead = {k: max(r[k] for r in rows) for k in ['pts', 'reb', 'ast', 'stl', 'blk']}
     def c(r, k):
         v = r[k]
-        if lead[k] > 0 and v == lead[k]:
+        if notable(k, v, lead[k]):
             return f'<td class="lead" style="background:{tint}">{v}</td>'
         return f'<td>{v}</td>'
     def pm(v):
@@ -117,7 +128,7 @@ tr.pct td{{color:#b9bec4;font-size:19px;border-bottom:none}}
 <div class="body"><table><colgroup><col class="p"><col class="s"><col class="s"><col class="s"><col class="s"><col class="m"><col class="m"><col class="m"><col class="s"><col class="s"><col class="s"><col class="pm"></colgroup>
 <thead><tr><th>PLAYER</th><th>MIN</th><th>PTS</th><th>REB</th><th>AST</th><th>FG</th><th>3PT</th><th>FT</th><th>STL</th><th>BLK</th><th>TO</th><th>+/&minus;</th></tr></thead>
 <tbody>{body}</tbody></table>
-<div class="ft"><span><span class="key"></span>Team leader</span><span>{note}</span>{hd}</div></div></div></body></html>"""
+<div class="ft"><span><span class="key"></span>Standout stat</span><span>{note}</span>{hd}</div></div></div></body></html>"""
 
 if __name__ == '__main__':
     import argparse
