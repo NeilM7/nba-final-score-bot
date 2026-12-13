@@ -1,5 +1,6 @@
 name: NBA post check
 
+# Scheduled runs need the repo to be public (free plan); re-push this file after changing visibility.
 # Times are UTC; US Eastern in winter shown (an hour later on the clock in summer time).
 # Each run reads the live game clock and stops within seconds unless a game is final or
 # should end before the next run; then it watches minute by minute and posts.
@@ -46,7 +47,7 @@ jobs:
             echo "Private repo: short run"; echo "mode=short" >> "$GITHUB_OUTPUT"; echo "minutes=25" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
 

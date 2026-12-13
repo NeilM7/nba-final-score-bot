@@ -52,7 +52,8 @@ def pull():
 
 
 def commit_push(msg, paths):
-    git('add', *[p for p in paths if (ROOT / p).exists() or p == 'run.lock'], check=False)
+    for p in paths:  # one at a time: a path that is gone (e.g. a released run.lock) must not stop the rest
+        git('add', '-A', '--', p, check=False)
     if not git('diff', '--cached', '--quiet', check=False).returncode:
         return True  # nothing to commit
     git('commit', '-q', '-m', msg)
