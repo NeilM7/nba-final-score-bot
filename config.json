@@ -17,7 +17,7 @@
   "accounts": {
     "ATL": {
       "name": "Atlanta Hawks",
-      "handle": "REPLACE_hawks_handle",
+      "handle": "ATLFinalScore",
       "email": "hawks@neilm7.com",
       "enabled": false
     },
