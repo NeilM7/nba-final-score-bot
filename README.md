@@ -24,7 +24,7 @@ Every image carries the account's handle, and captions are written from that tea
 
 - **Right-account check.** Before posting, the bot asks X which account the tokens belong to. If it isn't the handle in `config.json`, it refuses to post.
 - **No double posts.** Each step of each thread is recorded in `state.json` as it happens. If the bot crashes mid-thread, it picks up with the next missing reply.
-- **Stat corrections.** It waits until a game has been final for `settle_minutes` (default 8) *and* the box score has stopped changing.
+- **Stat corrections.** It waits until a game has been final for `settle_minutes` (default 3) *and* the box score has stopped changing.
 - **Test mode is the default.** `"dry_run": true` renders everything to `out/` without posting.
 - **One failure doesn't stop the rest.** If one account errors, the others still post.
 
