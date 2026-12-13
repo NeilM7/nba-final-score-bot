@@ -9,6 +9,10 @@ estimates the real minutes left. Then:
                                     then due=true; give up after the watch cap
   - otherwise                    -> due=false right away (the run costs about a minute)
 
+Long mode (GATE_MODE=long, used when the repo is public and minutes are free): due=true as
+soon as any tracked, unposted game is final, under way, or tips off within LEAD_MIN; the post
+step then stays on for hours and posts every game as it settles.
+
 Writes due=true/false to $GITHUB_OUTPUT. Needs only `requests`; never touches secrets or git.
 """
 import datetime as dt
@@ -29,6 +33,7 @@ END_BUFFER_MIN = 4           # the last minutes run slowest; replay reviews
 POLL_SECONDS = 60
 WATCH_MARGIN_MIN = 3         # start watching when the end is within the gap + this
 WATCH_EXTRA_MIN = 10         # stay this long past the next run before handing over
+LEAD_MIN = 35                # long mode: start this long before the first tip-off
 
 
 def gap_to_next_run(now):
@@ -88,6 +93,22 @@ def describe(g, now):
     return f"{g['matchup']}: {q} {int(g['clock'] // 60)}:{int(g['clock'] % 60):02d}, ~{minutes_left(g, now):.0f} min left"
 
 
+def decide_long():
+    now = cloud_run.now_utc()
+    games = live_games()
+    for g in games:
+        print(describe(g, now))
+    if not games:
+        print('no tracked, unposted games')
+        return False
+    first = min(g['start'] for g in games)
+    if any(g['state'] != 'pre' or g['final'] for g in games) or first <= now + dt.timedelta(minutes=LEAD_MIN):
+        print('games under way or about to start; staying on to post them all')
+        return True
+    print(f"first tip-off {first:%H:%M} UTC; a later run starts the watch")
+    return False
+
+
 def decide():
     now = cloud_run.now_utc()
     gap = gap_to_next_run(now)
@@ -122,7 +143,7 @@ def decide():
 
 def main():
     try:
-        due = decide()
+        due = decide_long() if os.environ.get('GATE_MODE') == 'long' else decide()
     except Exception as e:  # ESPN hiccup: let the full check try; it retries on its own
         print('scoreboard error:', e)
         due = True

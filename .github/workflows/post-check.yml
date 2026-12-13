@@ -4,8 +4,12 @@ name: NBA post check
 # Each run reads the live game clock and stops within seconds unless a game is final or
 # should end before the next run; then it watches minute by minute and posts.
 # If you change these, keep gap_to_next_run() in .github/gate.py in step.
+# Public repo (free minutes): a run that finds games under way stays on for up to 5.5 hours and
+# posts every game as it settles; the other starts are backups that wait and then stop.
+# Private repo: short runs only, to stay inside the free monthly minutes.
 on:
   schedule:
+    - cron: '37 17,18 * * *'         # 12:37 PM, 1:37 PM ET (midday games)
     - cron: '7,37 19-23,0,1 * * *'   # 2:07 PM - 8:37 PM ET, every 30 min (afternoon and early games)
     - cron: '7,22,37,52 2-6 * * *'   # 9:07 PM - 1:52 AM ET, every 15 min (when most games end)
     - cron: '7,37 7 * * *'           # 2:07 AM, 2:37 AM ET (late West Coast and overtime)
@@ -21,7 +25,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 355
     env:
       HAS_KEY: ${{ secrets.NBA_BOT_KEY != '' }}
     steps:
@@ -31,12 +35,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: git clone -q "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" .
 
+      - name: Long or short run?
+        id: mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(gh api repos/${{ github.repository }} --jq .private)" = "false" ]; then
+            echo "Public repo: long run"; echo "mode=long" >> "$GITHUB_OUTPUT"; echo "minutes=330" >> "$GITHUB_OUTPUT"
+          else
+            echo "Private repo: short run"; echo "mode=short" >> "$GITHUB_OUTPUT"; echo "minutes=25" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
       - name: Is a game final or about to end?
         id: gate
+        env:
+          GATE_MODE: ${{ steps.mode.outputs.mode }}
         run: |
           pip install -q requests
           python .github/gate.py
@@ -56,4 +73,4 @@ jobs:
         run: |
           git config user.email bot@neilm7.com
           git config user.name "NBA bot"
-          python cloud_run.py check --max-minutes 25
+          python cloud_run.py check --max-minutes ${{ steps.mode.outputs.minutes }}

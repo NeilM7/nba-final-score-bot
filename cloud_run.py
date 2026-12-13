@@ -129,6 +129,11 @@ def claim_lock(wait_minutes):
 
 
 def extend_lock():
+    if LOCK.exists():
+        cur = json.loads(LOCK.read_text())
+        if cur.get('holder') == RUN_ID and \
+                dt.datetime.fromisoformat(cur['expires']) > now_utc() + dt.timedelta(minutes=6):
+            return  # still plenty of time; skip the rewrite so long runs don't commit every minute
     LOCK.write_text(json.dumps({'holder': RUN_ID, 'expires': (now_utc() + dt.timedelta(minutes=12)).isoformat()}))
 
 
