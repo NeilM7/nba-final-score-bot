@@ -1,10 +1,14 @@
 name: NBA post check
 
-# Every 15 minutes from 1 PM to 3 AM US Eastern (18:00-07:59 UTC; an hour later in summer time).
-# Most runs only ask ESPN whether a tracked game has finished and stop within seconds.
+# Times are UTC; US Eastern in winter shown (an hour later on the clock in summer time).
+# Each run reads the live game clock and stops within seconds unless a game is final or
+# should end before the next run; then it watches minute by minute and posts.
+# If you change these, keep gap_to_next_run() in .github/gate.py in step.
 on:
   schedule:
-    - cron: '7,22,37,52 18-23,0-7 * * *'
+    - cron: '7,37 19-23,0,1 * * *'   # 2:07 PM - 8:37 PM ET, every 30 min (afternoon and early games)
+    - cron: '7,22,37,52 2-6 * * *'   # 9:07 PM - 1:52 AM ET, every 15 min (when most games end)
+    - cron: '7,37 7 * * *'           # 2:07 AM, 2:37 AM ET (late West Coast and overtime)
   workflow_dispatch:
 
 permissions:
@@ -17,7 +21,7 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     env:
       HAS_KEY: ${{ secrets.NBA_BOT_KEY != '' }}
     steps:
@@ -29,7 +33,7 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Any finished game to post?
+      - name: Is a game final or about to end?
         id: gate
         run: |
           pip install -q requests
@@ -50,4 +54,4 @@ jobs:
         run: |
           git config user.email bot@neilm7.com
           git config user.name "NBA bot"
-          python cloud_run.py check --max-minutes 14
+          python cloud_run.py check --max-minutes 12
