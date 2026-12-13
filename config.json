@@ -19,7 +19,7 @@
       "name": "Atlanta Hawks",
       "handle": "ATLFinalScore",
       "email": "hawks@neilm7.com",
-      "enabled": false
+      "enabled": true
     },
     "BKN": {
       "name": "Brooklyn Nets",
