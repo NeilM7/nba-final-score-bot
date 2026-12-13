@@ -171,6 +171,7 @@ def scoreboard_full(day):
             f"{c['team']['abbreviation']} {c.get('score', '')}" for c in cs)
         out.append({'id': e['id'], 'matchup': f"{cs[0]['team']['abbreviation']} @ {cs[-1]['team']['abbreviation']}",
                     'detail': st.get('shortDetail', ''),
+                    'sides': [{'abbr': c['team']['abbreviation'], 'score': c.get('score', '')} for c in cs],
                     'start': dt.datetime.fromisoformat(e['date'].replace('Z', '+00:00')),
                     'status': status, 'score': score,
                     'teams': [c['team']['abbreviation'] for c in cs]})
@@ -307,6 +308,7 @@ def cmd_status(a):
     for g in boards.get(day, []):
         games.append({'id': g['id'], 'matchup': g['matchup'], 'start': _iso(g['start']),
                       'status': g['status'], 'detail': g['detail'], 'score': g['score'],
+                      'away': g['sides'][0], 'home': g['sides'][-1],
                       'posts': [post_info(cfg, state, g['id'], t) for t in tracked(cfg, g['teams'], accts)]})
     recent = []
     for key, rec in state['posts'].items():
