@@ -2,117 +2,106 @@
 
 After every NBA game, this posts a thread to each enabled team's X account:
 
-1. **Main post:** the matchup card (that account's team shown first) + caption ending in "Box scores ⬇️"
+1. **Main post:** the matchup card (that account's team shown first) + a caption ending in "Box scores ⬇️"
 2. **Reply:** the team's own box score (full team colors)
 3. **Reply:** the opponent's box score (gray "opponent" style)
 
-Every image carries the account's handle, and captions are written from that team's side, so no two accounts post identical content.
+Every image carries the account's handle, and captions are written from that team's side, so no two accounts post identical content. Box scores highlight only standout stats (see `graphics/box.py`).
 
-## What's in here
+**Status page:** https://neilm7.github.io/nba-final-score-bot/ shows tonight's games, live scores, and whether each thread has posted, with links to the posts and any errors.
 
-| File | What it does |
+## How it runs
+
+Nothing to keep running on your own computer or server.
+
+```
+cron-job.org (every 15 min, 12:07 PM – 2:52 AM ET)
+   └─ calls GitHub's "run workflow" API
+        └─ GitHub Actions: .github/workflows/post-check.yml
+             ├─ check      gate.py: is a tracked game final or about to end?
+             │               no  → stop within seconds
+             │               yes → cloud_run.py check: wait for stats to settle, render, post
+             │                     state.json + secrets.enc committed back to the repo
+             └─ dashboard  cloud_run.py status → GitHub Pages status page
+```
+
+- **Why cron-job.org?** GitHub's own `schedule:` trigger never fired for this repo, so an outside service starts the workflow instead. The cron-job.org job is named "NBA post check". It sends `POST https://api.github.com/repos/NeilM7/nba-final-score-bot/actions/workflows/post-check.yml/dispatches` with body `{"ref":"main"}`, plus a fine-grained GitHub token (Actions read/write on this repo only; expires Dec 12, 2027).
+- **Long runs.** The repo is public, so Actions minutes are free. A run that finds games under way stays on for up to 5.5 hours and posts each game as it settles. Only one check runs at a time. If the repo went private, runs would be short (25 minutes) to stay inside the free minutes.
+- **Run it by hand:** Actions › NBA post check › Run workflow.
+- **ESPN** is the data source. It blocks many cloud servers, but GitHub's runners currently get through.
+
+## Secrets
+
+| Secret | Where it lives |
 |---|---|
-| `bot.py` | Watches ESPN for finished games, waits for stats to settle, renders, posts |
-| `connect_account.py` | One-time connection of each X account to your app |
-| `config.json` | Handles, which accounts are on, test mode, posting mode |
-| `graphics/` | The matchup and box score templates |
-| `captions.py` | Caption wording (filled from the box score, never made up) |
-| `xclient.py` | X API: tokens, image upload, posting, account check |
-| `nba-bot.service` | Keeps the bot running on a Linux server |
+| X app client ID + secret, and every account's X tokens | Only inside `secrets.enc`, encrypted (Fernet). `.env` and `tokens/` are never committed. |
+| `NBA_BOT_KEY`, the key that opens `secrets.enc` | GitHub › Settings › Secrets and variables › Actions, plus your password manager. Last changed Dec 13, 2026. |
+| GitHub token for cron-job.org | Only in the cron-job.org job's Authorization header. |
+
+Runs re-encrypt `secrets.enc` whenever X refreshes a token. If the X login stops working, the status page shows the thread as **Failed** with the error.
+
+To work with the secrets locally (e.g. to connect a team), set `NBA_BOT_KEY` and run `python cloud_run.py unlock-secrets`. That restores `.env` and `tokens/`. `lock-secrets` re-encrypts them.
+
+**Changing the key:** while holding the repo lock, decrypt with the old key, then re-encrypt with the new one and commit `secrets.enc`. Then update the GitHub secret right away.
 
 ## Safety built in
 
 - **Right-account check.** Before posting, the bot asks X which account the tokens belong to. If it isn't the handle in `config.json`, it refuses to post.
-- **No double posts.** Each step of each thread is recorded in `state.json` as it happens. If the bot crashes mid-thread, it picks up with the next missing reply.
-- **Stat corrections.** It waits until a game has been final for `settle_minutes` (default 3) *and* the box score has stopped changing.
-- **Test mode is the default.** `"dry_run": true` renders everything to `out/` without posting.
-- **One failure doesn't stop the rest.** If one account errors, the others still post.
+- **No double posts.** Each step of each thread is recorded in `state.json` as it happens. If a run stops mid-thread, the next one picks up with the next missing reply. A lock file (`run.lock`, claimed with an atomic git push) stops two runs posting at once.
+- **Stat corrections.** It waits until a game has been final for `settle_minutes` *and* the box score has stopped changing.
+- **One failure doesn't stop the rest.** If one account errors, the others still post, and the error is saved for the status page.
 
----
+## Connecting a team account
 
-## Setup
+1. Create the X account with its address from `config.json` (e.g. `celtics@neilm7.com`).
+2. In its settings, turn on the **Automated** label (linked to your personal account), and mark it as a fan account in the name or bio.
+3. Set its `handle` in `config.json`.
+4. With `NBA_BOT_KEY` set: `python cloud_run.py unlock-secrets`, then `python connect_account.py BOS --url`.
+5. Logged in to X as that account, open the printed link and approve. Your browser lands on a `127.0.0.1:8765/callback?...` address that won't load. Copy that whole address.
+6. `python connect_account.py BOS --finish '<that address>'`. The code expires within minutes.
+7. Save under the repo lock, so a running check can't overwrite `secrets.enc`. See `HANDOFF.md` §3 for the exact snippet. Then set `"enabled": true` for the team and commit `config.json` and `secrets.enc`.
 
-### 1. Create the X developer app (once)
+On your own computer, `python connect_account.py BOS` (one step) catches the redirect automatically. You still need step 7.
 
-1. Go to the X developer console (developer.x.com), sign in with your **personal** account, and create a project and app.
-2. Under **User authentication settings**:
-   - App permissions: **Read and write**
-   - Type of app: **Web App, Automated App or Bot** (a confidential client)
-   - Callback URI: `http://127.0.0.1:8765/callback`
-   - Website URL: `https://neilm7.com`
-3. Copy the **OAuth 2.0 Client ID and Client Secret**. Keep the secret private.
-4. Add credits in the billing section. New accounts can earn free starting credit; see "free credit incentives" in the console.
-
-### 2. Install (on the computer or server that will run it)
-
-```bash
-python3 -m pip install -r requirements.txt
-python3 -m playwright install --with-deps chromium
-export X_CLIENT_ID="...your client id..."
-export X_CLIENT_SECRET="...your client secret..."
-```
-
-### 3. Set up each team account
-
-For each team account (start with a few, not all 30 at once):
-
-1. Create the X account using its address from `config.json` (e.g. `lakers@neilm7.com`).
-2. In its settings, turn on the **Automated** label (linked to your personal account) and mark it as a fan account in the name or bio.
-3. Put its handle in `config.json` (replace `REPLACE_lakers_handle`).
-4. Log in to that account in your browser, then run:
-   ```bash
-   python3 connect_account.py LAL
-   ```
-   Open the link it prints and approve.
-   - On your own computer it finishes automatically.
-   - On a server, your browser lands on a page that won't load. That's expected: copy the full address from the address bar and paste it into the terminal.
-5. Set `"enabled": true` for that team in `config.json`.
-
-Team keys are ESPN's abbreviations: `GS` (Warriors), `NO` (Pelicans), `NY` (Knicks), `SA` (Spurs), `UTAH` (Jazz), `WSH` (Wizards); the rest are the usual three letters.
-
-### 4. Test, then go live
-
-```bash
-python3 bot.py --event 401937115 --dry-run   # render one past game for every team in it; look in out/
-python3 bot.py --once                         # one check for finished games (dry run while config says so)
-```
-
-When the test output looks right, set `"dry_run": false` in `config.json`.
-
-To try one real post first, run `python3 bot.py --event <ESPN game id> --live` with a single account enabled.
-
-### 5. Keep it running (free server)
-
-Any always-on Linux machine works. An **Oracle Cloud "Always Free"** VM (Ubuntu) is one free option.
-
-```bash
-sudo mkdir -p /opt/nba-bot && sudo cp -r . /opt/nba-bot && cd /opt/nba-bot
-sudo tee /etc/nba-bot.env >/dev/null <<'EOF'
-X_CLIENT_ID=...
-X_CLIENT_SECRET=...
-EOF
-sudo chmod 600 /etc/nba-bot.env
-sudo cp nba-bot.service /etc/systemd/system/
-sudo systemctl daemon-reload && sudo systemctl enable --now nba-bot
-journalctl -u nba-bot -f        # watch it
-```
+Team keys are ESPN's abbreviations: `GS` (Warriors), `NO` (Pelicans), `NY` (Knicks), `SA` (Spurs), `UTAH` (Jazz), `WSH` (Wizards). The rest are the usual three letters.
 
 ## Settings (`config.json`)
 
 | Setting | Meaning |
 |---|---|
-| `mode` | `full_thread` (card + 2 box score replies) or `main_only` (card only, 1/3 the API cost) |
+| `post_all_games_to` | Test mode. Set to a team key (e.g. `"LAL"`) and that one account posts every game. `null` = each account posts only its own team's games. |
+| `mode` | `full_thread` (card + 2 box score replies) or `main_only` (card only, a third of the API cost) |
 | `dry_run` | `true` = never post |
-| `poll_seconds` | How often to check for finished games (120) |
-| `settle_minutes` | Minutes a game must stay final with unchanged stats before posting (8) |
+| `settle_minutes` | Minutes a game must stay final with unchanged stats before posting (3) |
+| `poll_seconds` | How often a running check looks again (60) |
 | `seconds_between_accounts` | Gap between accounts posting the same game (20) |
+
+## Files
+
+| File | What it does |
+|---|---|
+| `cloud_run.py` | Entry point for Actions: `check` (post), `status` (status page data), `lock-secrets` / `unlock-secrets` |
+| `.github/gate.py` | Cheap pre-check, so the full bot only runs when a game is ending |
+| `.github/workflows/post-check.yml` | The workflow: check job + dashboard job |
+| `dashboard/index.html` | The status page (reads `status.json`, published next to it) |
+| `bot.py` | Finds finished games, waits for stats to settle, renders, posts |
+| `graphics/` | Matchup card and box score templates |
+| `captions.py` | Caption wording (filled from the box score, never made up) |
+| `xclient.py` | X API: tokens, image upload, posting, account check |
+| `connect_account.py` | Connects an X account to the app |
+| `state.json` | What has been posted (tweet IDs, times, errors) |
+| `HANDOFF.md` | Detailed notes from the GitHub Actions setup |
+
+Testing locally: `python bot.py --event <ESPN game id> --dry-run` renders every image for one game into `out/` without posting.
 
 ## Costs
 
-Posting is about $0.015 per post (no links in posts keeps it at that rate). Full threads are 3 posts per team per game. Roughly: 10 accounts ≈ $37/season, 30 accounts ≈ $110/season, or a third of that with `main_only`.
+- **X API:** about $0.015 per post (no links in posts keeps it at that rate). A full thread is 3 posts per account per game. When both teams in a game have accounts, that's 6 posts, about $0.09. All 30 teams for a regular season come to roughly $110, or a third of that with `main_only`.
+- **GitHub Actions and Pages:** free while the repo is public.
+- **cron-job.org:** free.
 
 ## Notes
 
-- Data comes from ESPN's public but unofficial feed. If ESPN changes it, the bot logs errors instead of posting. For a commercial project, consider a licensed feed.
-- If an account's connection breaks (password change, revoked app), the log shows `FAILED ... Token request failed`. Run `connect_account.py` for that team again.
-- `tokens/` holds the account keys. Never share or commit that folder.
+- ESPN's feed is public but unofficial. If it changes, the bot logs errors instead of posting.
+- If an account's connection breaks (password change, revoked app), its threads show **Failed** on the status page. Connect that team again.
+- This repo uses SHA-256 git objects. Some tools, like `actions/checkout`, can't fetch it, which is why the workflow clones with plain git.

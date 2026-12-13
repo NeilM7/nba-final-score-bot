@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NBA Final Score status</title>
+<meta name="description" content="Live status of the NBA Final Score bot: tonight's games, scores and whether each team account's thread has posted to X.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#101418);--ink:light-dark(#101418,#eef0f2);--mute:light-dark(#5b6570,#9aa4ae);--line:light-dark(#e3e6ea,#262c33);--card:light-dark(#f6f7f8,#171c22);--slab:#ffd84a;--ok:light-dark(#137a3e,#4ad27a);--bad:light-dark(#c4281c,#ff6b5e);--wait:light-dark(#8a6a00,#e8c547)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Manrope,system-ui,sans-serif;font-feature-settings:'tnum' 1;overflow-x:clip}
+main{max-width:1100px;margin:0 auto;padding:24px 16px 48px}
+a{color:inherit}
+h1{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0;font-weight:800;letter-spacing:-.5px}
+h2{font-size:20px;margin:40px 0 12px;font-weight:800}
+.sub{color:var(--mute);margin-top:6px;font-weight:600}
+.note{margin-top:14px;padding:10px 14px;border-radius:8px;background:var(--card);border:1px solid var(--line);font-weight:600}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1>NBA Final Score</h1>
+  <div class="sub" id="updated">Loading status…</div>
+  <div class="note" id="test" hidden></div>
+</header>
+
+<style>
+.hero{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:16px;margin-top:24px}
+.slab{background:var(--slab);color:#101418;border-radius:14px;padding:22px 24px}
+.slab .big{font-size:clamp(48px,9vw,84px);font-weight:800;line-height:1;letter-spacing:-2px}
+.slab .lbl{font-weight:700;margin-top:8px}
+.figs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.fig{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.fig b{display:block;font-size:34px;line-height:1.1;font-weight:800}
+.fig span{color:var(--mute);font-weight:600;font-size:14px}
+@media(max-width:700px){.hero{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="hero">
+  <div class="slab"><div class="big" id="kfig">—</div><div class="lbl" id="klbl">threads posted tonight</div></div>
+  <div class="figs">
+    <div class="fig"><b id="fgames">—</b><span>games tonight</span></div>
+    <div class="fig"><b id="ffail">—</b><span>failed posts</span></div>
+    <div class="fig"><b id="faccts">—</b><span>accounts on</span></div>
+  </div>
+</section>
+
+<style>
+.games{display:grid;gap:10px}
+.game{display:grid;grid-template-columns:7.5em minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 16px;border:1px solid var(--line);border-radius:12px}
+.game .when{color:var(--mute);font-weight:700;font-size:14px}
+.game .mu{font-weight:800;font-size:18px}
+.game .sc{color:var(--mute);font-weight:600;font-size:14px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.chip{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;border:1px solid var(--line);font-weight:700;font-size:14px;text-decoration:none;min-height:36px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--mute);flex:none}
+.posted .dot{background:var(--ok)}.failed .dot{background:var(--bad)}.partial .dot,.waiting .dot{background:var(--wait)}
+.failed{border-color:var(--bad)}
+.untracked{color:var(--mute);font-size:14px;font-weight:600}
+.empty{color:var(--mute);padding:14px 0}
+@media(max-width:600px){.game{grid-template-columns:minmax(0,1fr)}.chips{justify-content:flex-start}}
+</style>
+<h2>Tonight</h2>
+<div class="games" id="games"><div class="empty">Loading…</div></div>
+
+<style>
+table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;color:var(--mute);font-size:13px;font-weight:700;padding:8px 8px 8px 0;border-bottom:1px solid var(--line)}
+td{padding:10px 8px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+.links a{margin-right:12px;font-weight:700}
+.err{color:var(--bad);font-size:13px;font-weight:600}
+.st{font-weight:700}.st.posted{color:var(--ok)}.st.failed{color:var(--bad)}.st.partial,.st.waiting{color:var(--wait)}
+.scroll{overflow-x:auto}
+</style>
+<h2>Recent threads</h2>
+<div class="scroll"><table>
+  <thead><tr><th>Posted (ET)</th><th>Account</th><th>Game</th><th>Status</th><th>Links</th></tr></thead>
+  <tbody id="recent"><tr><td colspan="5" class="empty">Loading…</td></tr></tbody>
+</table></div>
+
+<style>
+.accts{display:flex;flex-wrap:wrap;gap:8px}
+footer{margin-top:40px;color:var(--mute);font-size:14px;font-weight:600}
+footer a{margin-right:14px}
+</style>
+<h2>Accounts</h2>
+<div class="accts" id="accts"></div>
+
+<footer>
+  <a href="https://github.com/NeilM7/nba-final-score-bot/actions">Workflow runs</a>
+  <a href="https://github.com/NeilM7/nba-final-score-bot">Repo</a>
+  <div style="margin-top:8px">Updates every 15 minutes from 12:07 PM to 2:52 AM ET. This page reloads its data every 2 minutes.</div>
+</footer>
+</main>
+
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const safeUrl = u => /^https:\/\/x\.com\//.test(u || '') ? esc(u) : '';
+  const fmt = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'});
+  const tfmt = new Intl.DateTimeFormat('en-US', {timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit'});
+  const when = iso => iso ? fmt.format(new Date(iso)) : '—';
+  const label = {posted: 'Posted', failed: 'Failed', partial: 'Partly posted', waiting: 'Waiting'};
+  const ago = iso => { const m = Math.round((Date.now() - new Date(iso)) / 60000); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.round(m / 60) + ' h ago'; };
+
+  function chip(p) {
+    const u = safeUrl(p.url);
+    const title = p.error ? ` title="${esc(p.error)}"` : '';
+    const inner = `<span class="dot"></span>@${esc(p.handle)} · ${label[p.state] || esc(p.state)}`;
+    return u ? `<a class="chip ${esc(p.state)}" href="${u}"${title}>${inner}</a>` : `<span class="chip ${esc(p.state)}"${title}>${inner}</span>`;
+  }
+
+  function render(d) {
+    $('updated').textContent = `Status for ${d.game_day} · updated ${ago(d.updated_at)} (${when(d.updated_at)} ET)`;
+    const t = $('test');
+    t.hidden = !d.test_mode_account;
+    if (d.test_mode_account) t.textContent = `Test mode: every game posts to @${d.accounts.find(a => a.key === d.test_mode_account)?.handle || d.test_mode_account}. Other accounts post nothing.`;
+    const T = d.totals;
+    $('kfig').textContent = T.tracked ? `${T.posted} of ${T.tracked}` : '0';
+    $('klbl').textContent = T.tracked ? 'threads posted tonight' : 'no tracked games tonight';
+    $('fgames').textContent = T.games;
+    $('ffail').textContent = T.failed;
+    $('faccts').textContent = d.accounts.length;
+
+    $('games').innerHTML = d.games.length ? d.games.map(g => `
+      <div class="game">
+        <div class="when">${g.status === 'scheduled' ? esc(tfmt.format(new Date(g.start))) : esc(g.detail)}</div>
+        <div><div class="mu">${esc(g.matchup)}</div><div class="sc">${esc(g.score)}</div></div>
+        <div class="chips">${g.posts.length ? g.posts.map(chip).join('') : '<span class="untracked">No account</span>'}</div>
+      </div>`).join('') : '<div class="empty">No games today.</div>';
+
+    $('recent').innerHTML = d.recent.length ? d.recent.map(r => {
+      const links = [r.url, ...r.replies].map((u, i) => safeUrl(u) ? `<a href="${safeUrl(u)}">${i ? 'Reply ' + i : 'Post'}</a>` : '').join('');
+      return `<tr><td>${esc(when(r.posted_at || r.error_at))}</td><td>@${esc(r.handle)}</td><td>${esc(r.matchup)}</td>
+        <td><span class="st ${esc(r.state)}">${label[r.state] || esc(r.state)}</span>${r.error ? `<div class="err">${esc(r.error)}</div>` : ''}</td>
+        <td class="links">${links}</td></tr>`;
+    }).join('') : '<tr><td colspan="5" class="empty">Nothing posted yet.</td></tr>';
+
+    $('accts').innerHTML = d.accounts.map(a => `<a class="chip" href="https://x.com/${encodeURIComponent(a.handle)}"><span class="dot" style="background:var(--ok)"></span>@${esc(a.handle)} · ${esc(a.name)}</a>`).join('') || '<span class="empty">No accounts on.</span>';
+  }
+
+  async function load() {
+    try {
+      const r = await fetch('status.json?t=' + Date.now(), {cache: 'no-store'});
+      if (!r.ok) throw new Error(r.status);
+      render(await r.json());
+    } catch (e) {
+      $('updated').textContent = 'Could not load status right now; retrying in 2 minutes.';
+    }
+  }
+  load();
+  setInterval(load, 120000);
+}
+</script>
+</body>
+</html>

@@ -169,7 +169,8 @@ def scoreboard_full(day):
                   'scheduled' if st.get('state') == 'pre' else 'in_progress')
         score = '' if status == 'scheduled' else ' – '.join(
             f"{c['team']['abbreviation']} {c.get('score', '')}" for c in cs)
-        out.append({'id': e['id'], 'matchup': e.get('shortName', ''),
+        out.append({'id': e['id'], 'matchup': f"{cs[0]['team']['abbreviation']} @ {cs[-1]['team']['abbreviation']}",
+                    'detail': st.get('shortDetail', ''),
                     'start': dt.datetime.fromisoformat(e['date'].replace('Z', '+00:00')),
                     'status': status, 'score': score,
                     'teams': [c['team']['abbreviation'] for c in cs]})
@@ -271,6 +272,63 @@ def stored_checks():
         if d.get('date') == game_day().isoformat():
             return [dt.datetime.fromisoformat(c) for c in d['checks']]
     return []
+
+
+# ---------- status page ----------
+def _iso(t):
+    return t.astimezone(dt.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+
+
+def post_info(cfg, state, eid, team):
+    rec = state['posts'].get(f'{eid}:{team}', {})
+    handle = cfg['accounts'].get(team, {}).get('handle', team).lstrip('@')
+    url = lambda pid: f'https://x.com/{handle}/status/{pid}' if pid else ''
+    st = ('posted' if rec.get('done') else 'failed' if rec.get('error') else
+          'partial' if rec.get('main') else 'waiting')
+    return {'account': team, 'handle': handle, 'state': st, 'url': url(rec.get('main')),
+            'replies': [url(rec[k]) for k in ('reply1', 'reply2') if rec.get(k)],
+            'posted_at': rec.get('posted_at', ''), 'error': rec.get('error', ''),
+            'error_at': rec.get('error_at', '')}
+
+
+def cmd_status(a):
+    """Writes the JSON the GitHub Pages status page reads. Needs no secrets."""
+    cfg, state = config(), load_state()
+    accts = enabled(cfg)
+    day = game_day()
+    boards = {}
+    for i in range(7):  # today's games, plus names for recent posts
+        try:
+            boards[day - dt.timedelta(days=i)] = scoreboard_full(day - dt.timedelta(days=i))
+        except Exception as e:
+            log('scoreboard failed for', day - dt.timedelta(days=i), e)
+    names = {g['id']: g['matchup'] for b in boards.values() for g in b}
+    games = []
+    for g in boards.get(day, []):
+        games.append({'id': g['id'], 'matchup': g['matchup'], 'start': _iso(g['start']),
+                      'status': g['status'], 'detail': g['detail'], 'score': g['score'],
+                      'posts': [post_info(cfg, state, g['id'], t) for t in tracked(cfg, g['teams'], accts)]})
+    recent = []
+    for key, rec in state['posts'].items():
+        if not (rec.get('main') or rec.get('error')) or ':' not in key:
+            continue
+        eid, team = key.split(':', 1)
+        info = post_info(cfg, state, eid, team)
+        info.update(game_id=eid, matchup=rec.get('matchup') or names.get(eid) or f'Game {eid}')
+        recent.append(info)
+    recent.sort(key=lambda r: r['posted_at'] or r['error_at'] or '', reverse=True)
+    tracked_posts = [p for g in games for p in g['posts']]
+    out = {'updated_at': _iso(now_utc()), 'game_day': day.isoformat(),
+           'test_mode_account': cfg.get('post_all_games_to') if cfg.get('post_all_games_to') in accts else None,
+           'accounts': [{'key': k, 'handle': v['handle'].lstrip('@'), 'name': v.get('name', k)} for k, v in accts.items()],
+           'totals': {'games': len(games), 'tracked': len(tracked_posts),
+                      'posted': sum(p['state'] == 'posted' for p in tracked_posts),
+                      'failed': sum(p['state'] == 'failed' for p in tracked_posts)},
+           'games': games, 'recent': recent[:60]}
+    path = Path(a.out)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(out, indent=1))
+    log(f'wrote {path}: {len(games)} games, {len(recent)} posts')
 
 
 # ---------- commands ----------
@@ -377,7 +435,8 @@ def cmd_check(a):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('cmd', choices=['plan', 'check', 'lock-secrets', 'unlock-secrets'])
+    ap.add_argument('cmd', choices=['plan', 'check', 'status', 'lock-secrets', 'unlock-secrets'])
+    ap.add_argument('--out', default='site/status.json', help='status: where to write the JSON')
     ap.add_argument('--max-minutes', type=float, default=35)
     ap.add_argument('--dry-run', action='store_true', help='render but never post (testing)')
     a = ap.parse_args()
@@ -385,6 +444,8 @@ def main():
         cmd_plan(a)
     elif a.cmd == 'check':
         cmd_check(a)
+    elif a.cmd == 'status':
+        cmd_status(a)
     elif a.cmd == 'lock-secrets':
         lock_secrets()
         print('wrote secrets.enc')

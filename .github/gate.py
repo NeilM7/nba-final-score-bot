@@ -37,8 +37,9 @@ LEAD_MIN = 35                # long mode: start this long before the first tip-o
 
 
 def gap_to_next_run(now):
-    """Minutes between scheduled runs at this time (must match the cron lines in post-check.yml)."""
-    return 15 if 2 <= now.hour <= 6 else 30
+    """Minutes until the next run. cron-job.org starts the workflow every 15 minutes during game
+    hours (12:07 PM - 2:52 AM ET); keep this in step if that schedule changes."""
+    return 15
 
 
 def live_games():

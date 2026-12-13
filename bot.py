@@ -124,6 +124,7 @@ def process_account(renderer, state, eid, d, team, dry_run, xaccounts):
     rec = state['posts'].setdefault(key, {})
     if rec.get('done') or (dry_run and rec.get('dry_run_rendered')):
         return
+    rec.setdefault('matchup', matchup(d))
     outdir = ROOT / 'out' / eid / team
     view = perspective(d, team)
     files = renderer.render_account_set(d, view, '@' + acct['handle'].lstrip('@'), outdir)
@@ -159,8 +160,21 @@ def process_account(renderer, state, eid, d, team, dry_run, xaccounts):
         prev = rec['main'] if name == 'main' else pid
         time.sleep(CONFIG['seconds_between_posts'])
     rec['done'] = True
-    rec['posted_at'] = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+    rec['posted_at'] = _now_iso()
+    rec.pop('error', None)
+    rec.pop('error_at', None)
     save_state(state)
+
+
+def _now_iso():
+    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+
+
+def matchup(d):
+    """'AWAY @ HOME' from an ESPN summary, for the status page."""
+    cs = d['header']['competitions'][0]['competitors']
+    by = {c.get('homeAway'): c['team']['abbreviation'] for c in cs}
+    return f"{by.get('away', '?')} @ {by.get('home', '?')}"
 
 
 def run_once(renderer, state, dry_run, xaccounts, only_event=None):
@@ -188,6 +202,10 @@ def run_once(renderer, state, dry_run, xaccounts, only_event=None):
             except Exception as e:  # one account failing must not block the others
                 log.error('FAILED %s %s: %s', eid, team, e)
                 log.debug(traceback.format_exc())
+                rec = state['posts'].setdefault(f'{eid}:{team}', {})
+                rec['error'] = str(e)[:300]  # shown on the status page; cleared once the thread posts
+                rec['error_at'] = _now_iso()
+                save_state(state)
             if i < len(teams) - 1 and not dry_run:
                 time.sleep(CONFIG['seconds_between_accounts'])
 

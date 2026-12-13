@@ -1,32 +1,30 @@
 name: NBA post check
 
-# Scheduled runs need the repo to be public (free plan); re-push this file after changing visibility.
-# Times are UTC; US Eastern in winter shown (an hour later on the clock in summer time).
-# Each run reads the live game clock and stops within seconds unless a game is final or
-# should end before the next run; then it watches minute by minute and posts.
-# If you change these, keep gap_to_next_run() in .github/gate.py in step.
-# Public repo (free minutes): a run that finds games under way stays on for up to 5.5 hours and
-# posts every game as it settles; the other starts are backups that wait and then stop.
-# Private repo: short runs only, to stay inside the free monthly minutes.
+# Started from outside: the cron-job.org job "NBA post check" calls GitHub's workflow_dispatch API
+# every 15 minutes from 12:07 PM to 2:52 AM US Eastern. GitHub's own schedule never fired for this
+# repo, so there is none here. To run it by hand: Actions > NBA post check > Run workflow.
+# If the cron-job.org schedule changes, keep gap_to_next_run() in .github/gate.py in step.
+#
+# Each run has two jobs:
+#   check      reads the live game clock and stops within seconds unless a tracked game is final or
+#              about to end; then it watches and posts. Public repo (free minutes): a run that finds
+#              games under way stays on for up to 5.5 hours and posts every game as it settles.
+#              Only one check runs at a time; a newer start waits, and older waiting starts are dropped.
+#   dashboard  publishes the status page (GitHub Pages) with fresh scores and post status. It runs
+#              on every start, even while a long check is still going.
 on:
-  schedule:
-    - cron: '37 17,18 * * *'         # 12:37 PM, 1:37 PM ET (midday games)
-    - cron: '7,37 19-23,0,1 * * *'   # 2:07 PM - 8:37 PM ET, every 30 min (afternoon and early games)
-    - cron: '7,22,37,52 2-6 * * *'   # 9:07 PM - 1:52 AM ET, every 15 min (when most games end)
-    - cron: '7,37 7 * * *'           # 2:07 AM, 2:37 AM ET (late West Coast and overtime)
   workflow_dispatch:
 
 permissions:
   contents: write
 
-concurrency:
-  group: nba-bot
-  cancel-in-progress: false
-
 jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 355
+    concurrency:
+      group: nba-bot
+      cancel-in-progress: false
     env:
       HAS_KEY: ${{ secrets.NBA_BOT_KEY != '' }}
     steps:
@@ -75,3 +73,39 @@ jobs:
           git config user.email bot@neilm7.com
           git config user.name "NBA bot"
           python cloud_run.py check --max-minutes ${{ steps.mode.outputs.minutes }}
+
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: nba-dashboard
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Get the repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git clone -q --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" .
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Build the status page
+        run: |
+          pip install -q requests
+          python cloud_run.py status --out site/status.json
+          cp dashboard/index.html site/index.html
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
