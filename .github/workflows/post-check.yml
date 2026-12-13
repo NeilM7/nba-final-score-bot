@@ -25,9 +25,11 @@ jobs:
     env:
       HAS_KEY: ${{ secrets.NBA_BOT_KEY != '' }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      # Plain clone: this repo uses SHA-256 git objects, which actions/checkout can't fetch.
+      - name: Get the repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: git clone -q "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" .
 
       - uses: actions/setup-python@v5
         with:
