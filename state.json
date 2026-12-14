@@ -77,6 +77,11 @@
       "reply2": "2132252425952076079",
       "done": true,
       "posted_at": "2026-12-13T23:12:50Z"
+    },
+    "401910100:LAL": {
+      "matchup": "DET @ IND",
+      "error": "invalid literal for int() with base 10: '-'",
+      "error_at": "2026-12-14T00:35:19Z"
     }
   },
   "seen_final": {
