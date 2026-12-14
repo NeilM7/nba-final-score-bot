@@ -80,8 +80,11 @@
     },
     "401910100:LAL": {
       "matchup": "DET @ IND",
-      "error": "invalid literal for int() with base 10: '-'",
-      "error_at": "2026-12-14T00:55:07Z"
+      "main": "2132279213919007212",
+      "reply1": "2132279227906941223",
+      "reply2": "2132279241588793819",
+      "done": true,
+      "posted_at": "2026-12-14T00:59:24Z"
     }
   },
   "seen_final": {
