@@ -183,6 +183,9 @@ def config():
 
 
 def enabled(cfg):
+    """Accounts that post. "paused": true in config.json stops all posting (gate, check and bot)."""
+    if cfg.get('paused'):
+        return {}
     return {k: v for k, v in cfg['accounts'].items() if v.get('enabled')}
 
 
@@ -320,9 +323,10 @@ def cmd_status(a):
         recent.append(info)
     recent.sort(key=lambda r: r['posted_at'] or r['error_at'] or '', reverse=True)
     tracked_posts = [p for g in games for p in g['posts']]
-    out = {'updated_at': _iso(now_utc()), 'game_day': day.isoformat(),
+    connected = {k: v for k, v in cfg['accounts'].items() if v.get('enabled')}
+    out = {'updated_at': _iso(now_utc()), 'game_day': day.isoformat(), 'paused': bool(cfg.get('paused')),
            'test_mode_account': cfg.get('post_all_games_to') if cfg.get('post_all_games_to') in accts else None,
-           'accounts': [{'key': k, 'handle': v['handle'].lstrip('@'), 'name': v.get('name', k)} for k, v in accts.items()],
+           'accounts': [{'key': k, 'handle': v['handle'].lstrip('@'), 'name': v.get('name', k)} for k, v in connected.items()],
            'totals': {'games': len(games), 'tracked': len(tracked_posts),
                       'posted': sum(p['state'] == 'posted' for p in tracked_posts),
                       'failed': sum(p['state'] == 'failed' for p in tracked_posts)},

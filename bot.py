@@ -36,6 +36,8 @@ def save_state(s):
 
 
 def enabled_accounts():
+    if CONFIG.get('paused'):  # "paused": true in config.json stops all posting
+        return {}
     return {k: v for k, v in CONFIG['accounts'].items() if v.get('enabled')}
 
 

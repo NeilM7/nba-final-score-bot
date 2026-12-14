@@ -151,8 +151,10 @@ footer{margin:48px 0 40px;color:var(--mute);font-size:14px;font-weight:600;displ
     if (!d) return;
     $('when').textContent = `${fDay.format(new Date(d.game_day + 'T17:00:00Z'))} · updated ${ago(d.updated_at)}`;
     const acct = d.accounts.find(a => a.key === d.test_mode_account);
-    $('test').hidden = !d.test_mode_account;
-    $('testTxt').textContent = d.test_mode_account ? `Test mode: every game posts to @${acct ? acct.handle : d.test_mode_account}. Other accounts post nothing.` : '';
+    const banner = d.paused ? 'Posting is paused. No account will post until it’s switched back on.'
+      : d.test_mode_account ? `Test mode: every game posts to @${acct ? acct.handle : d.test_mode_account}. Other accounts post nothing.` : '';
+    $('test').hidden = !banner;
+    $('testTxt').textContent = banner;
     const T = d.totals, live = d.games.filter(g => g.status === 'in_progress').length;
     $('sPosted').textContent = T.tracked ? `${T.posted}/${T.tracked}` : '0';
     $('sGames').textContent = T.games;
