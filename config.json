@@ -23,9 +23,9 @@
     },
     "BKN": {
       "name": "Brooklyn Nets",
-      "handle": "REPLACE_nets_handle",
+      "handle": "BKNFinalScore",
       "email": "nets@neilm7.com",
-      "enabled": false
+      "enabled": true
     },
     "BOS": {
       "name": "Boston Celtics",
